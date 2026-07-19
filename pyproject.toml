@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools", "Cython>=3.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "search_extension_for_vivor"
+version = "0.1.0"
+description = "Create the package for Vivor Search Engine algorithms, which are bm25 & chunked semantic search"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = []
+
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[[tool.setuptools.ext-modules]]
+name = "search_algo"
+sources = ["src/search_eng/search_py.pyx"]
