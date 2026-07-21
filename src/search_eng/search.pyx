@@ -17,78 +17,23 @@
 
             :params :
 """
-from math import log
-
-def bm25(search_tokens: list, b: float, k1: float, docs_length: dict, index: dict, tf: dict, docmap: dict) -> list:
-
-    NUM_OF_DOCS = len(docmap)
-    ################# Calculate avg. document length ###################
-    total_length_of_docs = 0
-    for length in docs_length.values():
-        total_length_of_docs += length
-
-    AVG_DOC_LENGTH = total_length_of_docs / NUM_OF_DOCS
-    ################# End of Calculation ###############################
-
-    scores = {}
-    for doc_id in docmap.keys():
-        document_score = 0
-        document_length = docs_length[doc_id]
-
-        #####################################################
-        # ASSUMPTION: document length will never be zero
-        #   "For Safety Purpose", but
-        #   "can remove the if block"
-        #####################################################
-        if document_length == 0:
-            continue
-
-        LENGTH_NORMALIZATION_CONSTANT = 1 - b + b * (document_length / AVG_DOC_LENGTH)
-
-        for token in search_tokens:
-            ################################################
-            # Name: Document Frequency (df)
-            # type: int
-            # about:
-            #   Number of Documents containing the "token" or
-            #   Finding matching documents count.
-            ################################################
-            DOCUMENT_FREQUENCY = len(index[token])
-
-            ########################################################################
-            # Cal. BM25 IDF
-            ########################################################################
-            bm25_idf = log( (NUM_OF_DOCS - DOCUMENT_FREQUENCY + 0.5) / (DOCUMENT_FREQUENCY + 0.5) + 1 )
-
-            term_frequency = tf.get(doc_id, {}).get(token, 0)
-
-            if term_frequency == 0:
-                continue    # as total_bm25_score += bm25_idf * 0 = 0
-            else:
-                bm25_tf = (term_frequency * (k1 + 1)) / (term_frequency + k1 * LENGTH_NORMALIZATION_CONSTANT)
-
-            document_score += bm25_idf * bm25_tf
-
-        
-        # Avoid Non-relevant Documents
-        if document_score == 0:
-            continue
-
-        scores[doc_id] = document_score
-
- 
-    indexed_documents = sorted(scores, key=scores.get, reverse=True)
-
-    return indexed_documents
 
 # cython: boundscheck=False
 # cython: wraparound=False
 # cython: initializedcheck=False
 
+from libc.math cimport sqrt
 from libc.math cimport log
 import pickle
 
-def bm25_optimized(list search_tokens, float b, float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name) -> list:
+cdef object open_pkl_file(object filepath):
+    try:
+        with open(filepath, "rb") as f:
+            return pickle.load(f)
+    except FileNotFoundError:
+        raise Exception(f'No file exists at path: {filepath}')
+
+cpdef list bm25_optimized(set search_tokens, const float b, const float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name):
     
     cdef dict docs_length
     cdef dict docmap
@@ -119,17 +64,13 @@ def bm25_optimized(list search_tokens, float b, float k1, object cache_path, str
     #######################
     # Open Caches
     #######################
-    with open(cache_path/docs_length_name, "rb") as f:
-        docs_length = pickle.load(f)
+    docs_length = <dict>open_pkl_file(cache_path/docs_length_name)
 
-    with open(cache_path/docmap_name, "rb") as f:
-        docmap = pickle.load(f)
+    docmap = <dict>open_pkl_file(cache_path/docmap_name)
 
-    with open(cache_path/index_name, "rb") as f:
-        index = pickle.load(f)
+    index = open_pkl_file(cache_path/index_name)
 
-    with open(cache_path/tf_name, "rb") as f:
-        tf = pickle.load(f)
+    tf = open_pkl_file(cache_path/tf_name)
 
 
     NUM_OF_DOCS = len(docmap)
@@ -167,12 +108,9 @@ def bm25_optimized(list search_tokens, float b, float k1, object cache_path, str
             if doc_tf is not None:
                 term_frequency = doc_tf.get(token, 0)
             else:
-                term_frequency = 0
-
-            if term_frequency == 0:
                 continue
-            else:
-                bm25_tf = (term_frequency * (k1 + 1.0)) / (term_frequency + k1 * LENGTH_NORMALIZATION_CONSTANT)
+
+            bm25_tf = (term_frequency * (k1 + 1.0)) / (term_frequency + k1 * LENGTH_NORMALIZATION_CONSTANT)
 
             document_score += bm25_idf * bm25_tf
 
@@ -183,3 +121,34 @@ def bm25_optimized(list search_tokens, float b, float k1, object cache_path, str
         scores[doc_id] = document_score
 
     return sorted(scores, key=scores.get, reverse=True)
+
+
+
+
+def cosine_similarity(const float[:] vec1, const float[:] vec2):
+    cdef int i
+    cdef int n = vec1.shape[0]
+    cdef double dot_product = 0.0
+    cdef double norm1_sq = 0.0
+    cdef double norm2_sq = 0.0
+    cdef double v1, v2
+    cdef double norm1, norm2
+
+    # Single loop calculates dot product and both norms simultaneously
+    for i in range(n):
+        v1 = vec1[i]
+        v2 = vec2[i]
+        dot_product += v1 * v2
+        norm1_sq += v1 * v1
+        norm2_sq += v2 * v2
+
+    # ( L2 / Euclidean Norm )
+    # (eg. array([3,4]
+    # Output: √(3² + 4²))
+    norm1 = sqrt(norm1_sq)
+    norm2 = sqrt(norm2_sq)
+
+    if norm1 == 0.0 or norm2 == 0.0:
+        return 0.0
+
+    return dot_product / (norm1 * norm2)

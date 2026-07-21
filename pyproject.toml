@@ -15,5 +15,5 @@ dependencies = []
 package-dir = {"" = "src"}
 
 [[tool.setuptools.ext-modules]]
-name = "search_algo"
+name = "cy_search_algo"
 sources = ["src/search_eng/search.pyx"]
