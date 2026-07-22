@@ -16,6 +16,20 @@
         chunked_semantic_search
 
             :params :
+
+        cosine_similarity
+
+            :params vec1: const float[:]
+            :params vec2: const float[:]
+
+                Calculates cosine similarity of given 2 vectors as a list
+                Takes 1D arrays. Uses L2/Euclidean form for normalization.
+            
+            !!!Keep arrays constant as 'buffer array can compromise the package!!!
+
+        open_pkl_file
+
+            :params :
 """
 
 # cython: boundscheck=False
@@ -25,6 +39,8 @@
 from libc.math cimport sqrt
 from libc.math cimport log
 import pickle
+import json
+import numpy as np
 
 cdef object open_pkl_file(object filepath):
     try:
@@ -33,7 +49,7 @@ cdef object open_pkl_file(object filepath):
     except FileNotFoundError:
         raise Exception(f'No file exists at path: {filepath}')
 
-cpdef list bm25_optimized(set search_tokens, const float b, const float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name):
+def bm25_optimized(set search_tokens, const float b, const float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name) -> list:
     
     cdef dict docs_length
     cdef dict docmap
@@ -71,7 +87,6 @@ cpdef list bm25_optimized(set search_tokens, const float b, const float k1, obje
     index = open_pkl_file(cache_path/index_name)
 
     tf = open_pkl_file(cache_path/tf_name)
-
 
     NUM_OF_DOCS = len(docmap)
     # Calculate avg. document length
@@ -125,7 +140,7 @@ cpdef list bm25_optimized(set search_tokens, const float b, const float k1, obje
 
 
 
-def cosine_similarity(const float[:] vec1, const float[:] vec2):
+cdef double cosine_similarity(const float[:] vec1, const float[:] vec2):
     cdef int i
     cdef int n = vec1.shape[0]
     cdef double dot_product = 0.0
@@ -142,9 +157,9 @@ def cosine_similarity(const float[:] vec1, const float[:] vec2):
         norm1_sq += v1 * v1
         norm2_sq += v2 * v2
 
-    # ( L2 / Euclidean Norm )
-    # (eg. array([3,4]
-    # Output: √(3² + 4²))
+    # L2 / Euclidean Norm
+    #       array([3,4])
+    #       Output: √(3² + 4²)
     norm1 = sqrt(norm1_sq)
     norm2 = sqrt(norm2_sq)
 
@@ -152,3 +167,65 @@ def cosine_similarity(const float[:] vec1, const float[:] vec2):
         return 0.0
 
     return dot_product / (norm1 * norm2)
+
+
+def chunked_semantic_search(const float[:] query_embedding, object cache_path, str chunk_embeddings_name, str chunk_metadata_name, const double threshold):
+    
+    ########################
+    # Opening Files
+    ########################
+    cdef const float[:,:] chunk_embeddings = np.load(cache_path/chunk_embeddings_name, 'r')
+
+    ##############################################################
+    # name: Chunk Metadata File
+    # type: dict
+    # about:
+    # {
+    #     "chunks":
+    #       [
+    #           {
+    #               "idx": document index,
+    #               "chunk_idx": chunk index,
+    #               "total_chunks": len(chunks)
+    #           },
+    #           .
+    #           .
+    #       ],
+    #     "total_chunks": len(chunks_list),
+    # }
+    ##############################################################
+    cdef dict chunk_metadata_file
+    with open(cache_path/chunk_metadata_name, 'r') as f:
+            chunk_metadata_file = json.load(f)
+
+    cdef int num_chunks = chunk_embeddings.shape[0]
+    cdef list chunk_metadata = chunk_metadata_file["chunks"]
+    cdef int i
+    cdef double score
+    
+    # Python dictionary for tracking the best scores per (chunk_idx, idx)
+    scores = {}
+    
+    cdef dict metadata
+    cdef int idx_key
+    cdef double current_max
+    
+    for i in range(num_chunks):
+        # Pass a 1D memoryview slice of the current chunk row
+        score = cosine_similarity(chunk_embeddings[i, :], query_embedding)
+        
+        if score < threshold:
+            continue
+            
+        metadata = <dict>chunk_metadata[i]
+        idx_key = metadata['idx']
+        
+        # Manually inline the max() behavior to save Python function call overhead
+        if idx_key in scores.keys():
+            if score > <double>scores[idx_key]:
+                scores[idx_key] = score
+        else:
+            scores[idx_key] = score
+
+    # Sort and return results
+    return sorted(scores, key=scores.get, reverse=True)
