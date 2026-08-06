@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools", "Cython>=3.0.1", "numpy"]
+requires = ["setuptools", "Cython>=3.0.1", "numpy", "nltk==3.10.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -15,9 +15,9 @@ dependencies = []
 package-dir = {"" = "src"}
 
 [[tool.setuptools.ext-modules]]
-name = "cy_search_algo"
+name = "cython_search"
 sources = ["src/search_eng/search.pyx"]
 
 [[tool.setuptools.ext-modules]]
-name = "cy_preprocessing_algo"
+name = "cython_preprocessing"
 sources = ["src/search_eng/preprocessing.pyx"]

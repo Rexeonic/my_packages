@@ -76,6 +76,8 @@ def bm25_optimized(set search_tokens, const float b, const float k1, object cach
     # Variables for fast dictionary lookups
     cdef list index_token_list
     
+    # Final Paginated results
+    cdef list results
 
     #######################
     # Open Caches
@@ -95,8 +97,17 @@ def bm25_optimized(set search_tokens, const float b, const float k1, object cach
 
     AVG_DOC_LENGTH = <double>total_length_of_docs / NUM_OF_DOCS
 
+    #######################################################################
+    # ONLY LOOP PRE-SELECTED DOCUMENTS
+    #######################################################################
+    cdef set pre_selected_docs = set()
+    for token in search_tokens:
+        pre_selected_docs.update(index[token])
+    #######################################################################
+    #######################################################################
+
     # Main scoring loop
-    for doc_id in docmap.keys():
+    for doc_id in pre_selected_docs:
         document_score = 0.0
         document_length = <long long>docs_length[doc_id]
 
@@ -135,8 +146,9 @@ def bm25_optimized(set search_tokens, const float b, const float k1, object cach
 
         scores[doc_id] = document_score
 
-    return sorted(scores, key=scores.get, reverse=True)
+    results = sorted(scores, key=scores.get, reverse=True)
 
+    return [ docmap[id] for id in results ]
 
 
 
@@ -169,13 +181,14 @@ cdef double cosine_similarity(const float[:] vec1, const float[:] vec2):
     return dot_product / (norm1 * norm2)
 
 
-def chunked_semantic_search(const float[:] query_embedding, object cache_path, str chunk_embeddings_name, str chunk_metadata_name, const double threshold):
+def chunked_semantic_search(const float[:] query_embedding, object cache_path, str chunk_embeddings_name, str chunk_metadata_name, str docmap_name, const double threshold):
     
     ########################
     # Opening Files
     ########################
     cdef const float[:,:] chunk_embeddings = np.load(cache_path/chunk_embeddings_name, 'r')
 
+    docmap = <dict>open_pkl_file(cache_path/docmap_name)
     ##############################################################
     # name: Chunk Metadata File
     # type: dict
@@ -206,6 +219,9 @@ def chunked_semantic_search(const float[:] query_embedding, object cache_path, s
     # Python dictionary for tracking the best scores per (chunk_idx, idx)
     scores = {}
     
+    # Final Paginated results
+    cdef list results
+
     cdef dict metadata
     cdef int idx_key
     cdef double current_max
@@ -227,5 +243,6 @@ def chunked_semantic_search(const float[:] query_embedding, object cache_path, s
         else:
             scores[idx_key] = score
 
-    # Sort and return results
-    return sorted(scores, key=scores.get, reverse=True)
+    results = sorted(scores, key=scores.get, reverse=True)
+
+    return [ docmap[id] for id in results ]
