@@ -37,11 +37,11 @@ cpdef list tokenizer(str text):
     cdef str clean_text = text.lower().translate(TRANSLATOR)
     return clean_text.split()
 
-cpdef list remove_stop_words(list text):
+cpdef list remove_stopwords(list text):
 
     if not text:
         return []
-        
+
     cdef frozenset LOCAL_STOP_WORDS = DEF_STOP_WORDS
 
     cdef list clean_text = []
@@ -58,7 +58,7 @@ def stemming(list text) -> list:
 
     cdef object stemmer = PorterStemmer()
 
-    cdef list high_value_tokens = remove_stop_words(text)
+    cdef list high_value_tokens = remove_stopwords(text)
 
     cdef list stemmed_tokens = []
     for token in high_value_tokens:

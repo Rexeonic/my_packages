@@ -41,6 +41,7 @@ from libc.math cimport log
 import pickle
 import json
 import numpy as np
+from operator import itemgetter
 
 cdef object open_pkl_file(object filepath):
     try:
@@ -49,7 +50,7 @@ cdef object open_pkl_file(object filepath):
     except FileNotFoundError:
         raise Exception(f'No file exists at path: {filepath}')
 
-def bm25_optimized(set search_tokens, const float b, const float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name) -> list:
+def bm25_optimized(set search_tokens, const float b, const float k1, object cache_path, str docs_length_name, str docmap_name, str index_name, str tf_name, bool ONLY_DOCID = True) -> list:
     
     cdef dict docs_length
     cdef dict docmap
@@ -62,7 +63,7 @@ def bm25_optimized(set search_tokens, const float b, const float k1, object cach
     cdef dict scores = {}
     
     # Loop variables
-    cdef object doc_id
+    cdef int doc_id
     cdef object token
     cdef long long document_length
     cdef double document_score
@@ -144,11 +145,105 @@ def bm25_optimized(set search_tokens, const float b, const float k1, object cach
         if document_score == 0.0:
             continue
 
+        scores[doc_id] = <float>document_score
+
+    if not scores:
+        return []
+
+    if ONLY_DOCID:
+        results = sorted(scores, key=scores.get, reverse=True)
+
+        return [ docmap[id] for id in results ]
+    else:
+        return sorted(scores.items(), key=itemgetter(1), reverse=True)
+
+def bm25(set search_tokens, const float b, const float k1, dict docs_length, dict docmap, object index, object tf) -> list:
+    """
+        Pass metadata directly to be computed upon
+    """
+    cdef int NUM_OF_DOCS
+    cdef long long total_length_of_docs = 0
+    cdef double AVG_DOC_LENGTH
+    cdef dict scores = {}
+    
+    # Loop variables
+    cdef object doc_id
+    cdef object token
+    cdef long long document_length
+    cdef double document_score
+    cdef double LENGTH_NORMALIZATION_CONSTANT
+    cdef int DOCUMENT_FREQUENCY
+    cdef double bm25_idf
+    cdef double bm25_tf
+    cdef int term_frequency
+    cdef object doc_tf
+    
+    # Variables for fast dictionary lookups
+    cdef list index_token_list
+    
+    # Final Paginated results
+    cdef list results
+
+
+    NUM_OF_DOCS = len(docmap)
+    # Calculate avg. document length
+    for length in docs_length.values():
+        total_length_of_docs += <long long>length
+
+    AVG_DOC_LENGTH = <double>total_length_of_docs / NUM_OF_DOCS
+
+    #######################################################################
+    # ONLY LOOP PRE-SELECTED DOCUMENTS
+    #######################################################################
+    cdef set pre_selected_docs = set()
+    for token in search_tokens:
+        pre_selected_docs.update(index[token])
+    #######################################################################
+    #######################################################################
+
+    # Main scoring loop
+    for doc_id in pre_selected_docs:
+        document_score = 0.0
+        document_length = <long long>docs_length[doc_id]
+
+        if document_length == 0:
+            continue
+
+        LENGTH_NORMALIZATION_CONSTANT = 1.0 - b + b * (<double>document_length / AVG_DOC_LENGTH)
+        
+        # Cache the sub-dictionary for the current document if it exists
+        doc_tf = tf.get(doc_id, None)
+
+        for token in search_tokens:
+            # Safely fetch from index; defaults to empty list if token not found
+            index_token_list = index.get(token, None)
+            if index_token_list is None:
+                continue
+                
+            DOCUMENT_FREQUENCY = len(index_token_list)
+
+            # Calculate BM25 IDF using fast C math log
+            bm25_idf = log(((NUM_OF_DOCS - DOCUMENT_FREQUENCY + 0.5) / (DOCUMENT_FREQUENCY + 0.5)) + 1.0)
+
+            # Safely fetch term frequency from nested structure
+            if doc_tf is not None:
+                term_frequency = doc_tf.get(token, 0)
+            else:
+                continue
+
+            bm25_tf = (term_frequency * (k1 + 1.0)) / (term_frequency + k1 * LENGTH_NORMALIZATION_CONSTANT)
+
+            document_score += bm25_idf * bm25_tf
+
+        # Don't store Documents, if their score is 0
+        if document_score == 0.0:
+            continue
+
         scores[doc_id] = document_score
 
-    results = sorted(scores, key=scores.get, reverse=True)
+    return sorted(scores, key=itemgetter(1), reverse=True)
 
-    return [ docmap[id] for id in results ]
+    # return [ docmap[id] for id in results ]
 
 
 
